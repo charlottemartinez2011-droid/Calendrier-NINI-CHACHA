@@ -420,56 +420,21 @@ const monthLabel = document.getElementById('monthLabel');
 const overlay = document.getElementById('overlay');
 const statusLine = document.getElementById('statusLine');
 
-let BUCKET = null;
-
-async function ensureBucket(){
-  const params = new URLSearchParams(window.location.search);
-  const fromUrl = params.get('bucket');
-  if(fromUrl){
-    BUCKET = fromUrl;
-    localStorage.setItem('calendrier-bucket', fromUrl);
-    return;
-  }
-  const stored = localStorage.getItem('calendrier-bucket');
-  if(stored){
-    BUCKET = stored;
-    const url = new URL(window.location.href);
-    url.searchParams.set('bucket', stored);
-    window.history.replaceState({}, '', url);
-    return;
-  }
-  statusLine.textContent = "Création de votre espace partagé…";
-  try{
-    const res = await fetch('https://kvdb.io/', {
-      method: 'POST',
-      headers: {'Content-Type':'application/x-www-form-urlencoded'},
-      body: 'email=anonyme@calendrier.local'
-    });
-    const id = (await res.text()).trim();
-    BUCKET = id;
-    localStorage.setItem('calendrier-bucket', id);
-    const url = new URL(window.location.href);
-    url.searchParams.set('bucket', id);
-    window.history.replaceState({}, '', url);
-  }catch(e){
-    statusLine.textContent = "Impossible de créer l'espace partagé — vérifie ta connexion et recharge la page.";
-    throw e;
-  }
-}
+const DATABASE_URL = "https://calendrier-ninichacha-default-rtdb.firebaseio.com";
 
 async function kvGet(key){
-  const res = await fetch(`https://kvdb.io/${BUCKET}/${encodeURIComponent(key)}`);
-  if(res.status === 404) return null;
-  if(!res.ok) throw new Error('kv get failed: ' + res.status);
-  return await res.text();
+  const res = await fetch(`${DATABASE_URL}/${encodeURIComponent(key)}.json`);
+  if(!res.ok) throw new Error('fb get failed: ' + res.status);
+  return await res.json(); // returns null if absent, or the stored string
 }
 
 async function kvSet(key, value){
-  const res = await fetch(`https://kvdb.io/${BUCKET}/${encodeURIComponent(key)}`, {
+  const res = await fetch(`${DATABASE_URL}/${encodeURIComponent(key)}.json`, {
     method: 'PUT',
-    body: value
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(value)
   });
-  if(!res.ok) throw new Error('kv set failed: ' + res.status);
+  if(!res.ok) throw new Error('fb set failed: ' + res.status);
 }
 
 function monthKey(d){
@@ -497,9 +462,17 @@ function applySettingsToUI(){
 
 async function saveSettings(nameSud, nameParis){
   settings = { nameSud, nameParis };
+  statusLine.textContent = "Enregistrement…";
   try{
     await kvSet('settings', JSON.stringify(settings));
-  }catch(e){ console.error('Erreur sauvegarde réglages', e); }
+    statusLine.textContent = "✓ Enregistré";
+    setTimeout(()=>{
+      statusLine.textContent = "Calendrier partagé — modifiable par toutes les personnes ayant ce lien.";
+    }, 1500);
+  }catch(e){
+    statusLine.textContent = "Erreur d'enregistrement — vérifie ta connexion et réessaie.";
+    console.error('Erreur sauvegarde réglages', e);
+  }
   applySettingsToUI();
   render();
 }
@@ -516,8 +489,13 @@ async function loadMonthEvents(){
 }
 
 async function saveMonthEvents(){
+  statusLine.textContent = "Enregistrement…";
   try{
     await kvSet(monthKey(current), JSON.stringify(monthEvents));
+    statusLine.textContent = "✓ Enregistré";
+    setTimeout(()=>{
+      statusLine.textContent = "Calendrier partagé — modifiable par toutes les personnes ayant ce lien.";
+    }, 1500);
   }catch(e){
     statusLine.textContent = "Erreur d'enregistrement — vérifie ta connexion et réessaie.";
     console.error(e);
@@ -796,7 +774,6 @@ document.getElementById('copyLinkBtn').addEventListener('click', async ()=>{
 });
 
 (async function init(){
-  await ensureBucket();
   await loadSettings();
   await loadMonthEvents();
   render();
